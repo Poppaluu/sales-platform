@@ -1,0 +1,6 @@
+web/node_modules/
+web/.next/
+web/*.tsbuildinfo
+web/.env*
+data/*.csv
+!data/demo.csv

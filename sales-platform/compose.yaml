@@ -1,0 +1,64 @@
+name: sales-platform
+x-app: &app
+  build: ./web
+  environment:
+    DATABASE_URL: postgresql://sales:sales@postgres:5432/sales
+    MONGO_URL: mongodb://mongo:27017
+    NEXT_TELEMETRY_DISABLED: '1'
+  depends_on:
+    postgres:
+      condition: service_healthy
+    mongo:
+      condition: service_healthy
+services:
+  postgres:
+    image: postgres:17-alpine
+    environment:
+      POSTGRES_DB: sales
+      POSTGRES_USER: sales
+      POSTGRES_PASSWORD: sales
+    ports:
+      - '127.0.0.1:15432:5432'
+    volumes:
+      - postgres-data:/var/lib/postgresql/data
+      - ./infra/postgres:/docker-entrypoint-initdb.d:ro
+    healthcheck:
+      test: ['CMD-SHELL', 'pg_isready -U sales -d sales']
+      interval: 3s
+      timeout: 3s
+      retries: 30
+  mongo:
+    image: mongo:8.0
+    ports:
+      - '127.0.0.1:27017:27017'
+    volumes:
+      - mongo-data:/data/db
+    healthcheck:
+      test: ['CMD', 'mongosh', '--quiet', '--eval', 'db.adminCommand({ping:1}).ok']
+      interval: 4s
+      timeout: 5s
+      retries: 30
+  web:
+    <<: *app
+    command: npm run dev
+    ports:
+      - '127.0.0.1:3000:3000'
+    volumes:
+      - ./web/src:/app/src
+    restart: unless-stopped
+  worker:
+    <<: *app
+    command: npm run worker
+    volumes:
+      - ./web/src:/app/src
+    restart: unless-stopped
+  importer:
+    <<: *app
+    profiles: ['tools']
+    command: npm run import -- /data/transactions.csv
+    volumes:
+      - ./data:/data:ro
+      - ./web/src:/app/src
+volumes:
+  postgres-data:
+  mongo-data:
