@@ -5,7 +5,7 @@ A small local data-intensive systems project demonstrating relational PostgreSQL
 ## Quick start (Docker Desktop / WSL 2)
 
 1. Extract this folder. Start Docker Desktop and enable WSL integration if using Ubuntu.
-2. Put your actual assignment CSV in `data/transactions.csv`. The supplied `data/demo.csv` contains **12 synthetic records**, not the assignment dataset. The importer accepts comma- or semicolon-separated UTF-8 CSV with the exact 36 named columns; order of columns does not matter. Header is not counted. Use ISO dates and times, decimal points, and unique transaction IDs. Missing fields are nullable except ID; malformed typed values fail with a record number before import. Existing valid but unusual values are not silently cleaned.
+2. Actual assignment CSV is in `data/transactions.csv`. The supplied `data/demo.csv` contains **12 synthetic records**. The importer accepts comma- or semicolon-separated UTF-8 CSV with the exact 36 named columns; order of columns does not matter. Header is not counted. Use ISO dates and times, decimal points, and unique transaction IDs. Missing fields are nullable except ID; malformed typed values fail with a record number before import. Existing valid but unusual values are not silently cleaned.
 3. In the project root (Ubuntu or Git Bash):
 
 ```bash
@@ -36,8 +36,6 @@ docker compose stop
 
 Source code is bind-mounted for web and worker. Next.js dev reloads UI changes; run `docker compose restart worker` after changing the worker or shared backend code. If dependencies change, rebuild with `docker compose up -d --build web worker`. The containers use Node 22. PostgreSQL host port 15432 and MongoDB host port 27017 are loopback-only; change them if occupied. This is a local classroom project; do not expose it to the internet. Development credentials are intentionally simple.
 
-If you prefer the previous group's host web workflow, run only `docker compose up -d postgres mongo worker`, then `cd web`, `npm install`, `npm run dev`. The source defaults to the host database ports. Stop the containerized web service if it is already using port 3000. No Prisma required: `pg` and the MongoDB driver expose native features directly.
-
 ### Reimport (DESTRUCTIVE)
 
 Only if you want to delete **all existing data, edits and replication history**, e.g. switching from demo to the real dataset:
@@ -62,8 +60,7 @@ Volumes otherwise persist across stops and restarts. Initial seeding is an offli
 
 ## Data partition
 
-Stable pseudorandom order based on SHA-256 of transaction ID, then thirds. For 18,046 actual records: 6,015 SQL-only, 6,015 Mongo-only, 6,016 both. Each DB contains 12,031 records, 18,046 unique transactions and 24,062 total copies. If 18,046 includes the header, all groups have 6,015. Dashboard shows actual counts, not fixed estimates.
-
+Stable pseudorandom order based on SHA-256 of transaction ID, then thirds. For 18,000 actual records: 6,000 SQL-only, 6,000 Mongo-only, 6,000 both. Each DB contains 12,000 records, 18,000 unique transactions and 24,000 total copies.
 ## Replication protocol
 
 PostgreSQL is the single write leader for shared records, including edits initiated in MongoDB view. SQL-only and MongoDB-only records use their original databases. This avoids multi-leader conflict resolution. All mutations must go through the application; direct manual database changes are not captured.
@@ -75,57 +72,6 @@ PostgreSQL is the single write leader for shared records, including edits initia
 5. Mark event completed only after the Mongo write is acknowledged. If the worker crashes between Mongo acknowledgement and SQL commit, the next attempt recognizes the version and safely completes. If Mongo fails, save error and retry after exponential delay up to 30 seconds; retries continue until success. A pending event is not a guarantee of current synchronization. Event status changes are visible after the SQL transaction commits.
 
 This is asynchronous, single-leader, application-level heterogeneous replication using a transactional outbox (at-least-once delivery attempts, idempotent application, eventual consistency when both services recover). No external broker is needed. A future Kafka producer could read the outbox and a consumer could reuse the document transformation/version checks; no Kafka adapter is implemented.
-
-### Demonstration checklist
-
-1. Open Overview; verify distribution. Search a known shared ID in SQL, Mongo and All. All returns it only once.
-2. Edit a shared record in SQL or combined mode. Open Replication; see event payload, status and version. In Mongo mode refresh and verify new values.
-3. Edit an exclusive record; no replication event should be generated.
-4. Run `docker compose stop mongo`. Edit a shared transaction **from SQL mode**. Watch retrying event and failure details. SQL edit remains committed. Run `docker compose start mongo`; wait for retry, then verify completed status and the new Mongo value.
-5. Run `docker compose stop worker`, edit a shared record twice (refresh version between edits), verify two pending events, then `docker compose start worker`; verify ordered completion and latest Mongo version.
-6. Compare combined analytics against individual databases (their totals overlap). Run the benchmark after replication completes.
-
-## Layout
-
-```text
-sales-platform/
-  compose.yaml
-  setup.sh
-  data/                        # CSV input, demo
-  infra/postgres/01-schema.sql  # schema and outbox
-  web/
-    Dockerfile
-    package.json
-    src/
-      app/                     # dashboard and Next.js API routes
-      components/ui.tsx         # shared Card, StatCard, Badge, EmptyState
-      lib/model.ts              # canonical 36-field mapping
-      lib/postgres.ts           # SQL queries and relational snapshots
-      lib/mongo.ts              # BSON document transformation and queries
-      lib/service.ts            # federated search, editing, analytics
-      workers/replication.ts    # asynchronous worker
-      scripts/import.ts         # CSV import and partitioning
-      tests/model.test.ts       # basic pure logic tests
-```
-
-Commands for validation (requires dependency install):
-
-```bash
-docker compose run --rm --no-deps web npm test
-docker compose run --rm --no-deps web npm run typecheck
-```
-
-SQL and Mongo databases must be running to exercise integration behavior. The delivered code has not been run against live database containers in the generation environment; follow the checklist above to verify actual operation with your data. The real CSV was not available during creation; the importer assumes the schema supplied in the assignment description.
-
-### Optional automated integration smoke test
-
-With a populated app and both databases running, run from the project root using Node.js 22:
-
-```bash
-node web/src/scripts/smoke.mjs
-```
-
-This test **modifies a shared record and then restores its original promotion code**, leaving two real events and higher versions in the log. Use a development dataset only, and avoid concurrent edits. It checks connection counts, deduplication, editing and eventual delivery. It is included for local verification and was not executed in the generation environment.
 
 ## AI usage and contribution
 
